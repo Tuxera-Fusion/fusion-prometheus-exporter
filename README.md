@@ -1,6 +1,6 @@
 # fusion-prometheus-exporter
 
-A Prometheus exporter for **Tuxera Fusion** (Fusion File Share by Tuxera, formerly Fusion SMB). It runs Fusion's
+A Prometheus exporter for **Tuxera Fusion**. It runs Fusion's
 built-in status tool (`tfusion-status`, or `tsmb-status` on older releases), turns its JSON statistics into
 Prometheus metrics and serves them on `/metrics` (port 9756). A ready-made Grafana dashboard is included.
 
