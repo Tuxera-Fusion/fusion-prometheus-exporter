@@ -1,0 +1,328 @@
+# Release: push a tag vX.Y.Z (no prereleases) on main.
+#
+# This repository publishes fusion-prometheus-exporter: its source, its
+# documentation and its release packages. The exporter is developed and fully
+# tested elsewhere before each release is exported here: the unit tests, and
+# the installation, upgrade and removal tests of the packages in a container
+# of every target distribution, run on the source this tree is exported from
+# (the same code and packaging; only the developer sections of README.md
+# differ). They are not repeated here (they need test files that are not
+# published). This workflow
+#   1. checks the tag (on main, equal to fusion_exporter.__version__), the
+#      CHANGELOG.md heading "## X.Y.Z (YYYY-MM-DD)" and that the maintainer
+#      placeholder is gone, builds the .deb and .rpm with packaging/build.sh,
+#      builds them again from a second checkout under umask 077 and requires
+#      byte-identical files, and inspects the packages without installing them
+#      (name, version, maintainer, dependencies, configuration file, paths),
+#   2. attests every file (GitHub artifact attestations, build provenance) and
+#      verifies the attestations,
+#   3. creates a DRAFT GitHub release with the tag's CHANGELOG section, the
+#      .deb, the .rpm and SHA256SUMS. A maintainer reviews the draft and
+#      publishes it by hand.
+#
+# The README's "gh attestation verify --repo <this repository>
+# --signer-workflow <this repository>/.github/workflows/release.yml" checks
+# that a file was built by this workflow, in this repository.
+#
+# Each job asks for only the permissions it needs; actions are pinned to full
+# commit SHAs (the comment names the tag).
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Check the tag, build, rebuild and inspect the packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to check that the tag is on main
+          persist-credentials: false
+
+      - name: Check the tag, version, CHANGELOG and maintainer
+        id: tag
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          if ! [[ $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::tag $tag is not vX.Y.Z"; exit 1
+          fi
+          version=${BASH_REMATCH[1]}
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            { echo "::error::$tag ($GITHUB_SHA) is not on main"; exit 1; }
+
+          code_version=$(python3 -I - fusion_exporter/__init__.py <<'PY'
+          import ast
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as f:
+              tree = ast.parse(f.read())
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and any(
+                  isinstance(t, ast.Name) and t.id == "__version__" for t in node.targets
+              ):
+                  print(ast.literal_eval(node.value))
+          PY
+          )
+          [ "$code_version" = "$version" ] ||
+            { echo "::error::tag $tag but fusion_exporter.__version__ is '$code_version'"; exit 1; }
+
+          # The release notes heading: "## X.Y.Z (YYYY-MM-DD)", dated, not "unreleased".
+          v_re=${version//./\\.}
+          if grep -Eiq "^## \[?${v_re}\]?.*unreleased" CHANGELOG.md; then
+            echo "::error::CHANGELOG.md still marks $version as unreleased: $(grep -Ei "^## \[?${v_re}\]?" CHANGELOG.md)"; exit 1
+          fi
+          grep -Eq "^## ${v_re} \([0-9]{4}-[0-9]{2}-[0-9]{2}\)\$" CHANGELOG.md ||
+            { echo "::error::CHANGELOG.md has no heading '## $version (YYYY-MM-DD)'"; exit 1; }
+
+          # The maintainer must be decided before a release (packaging/nfpm.yaml).
+          if git grep -n -e 'MAINTAINER-TO-BE-DECIDED' -e 'maintainer@example\.invalid' -- packaging/; then
+            echo "::error::the package maintainer is still the placeholder (packaging/nfpm.yaml)"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build the packages
+        run: bash packaging/build.sh
+
+      - name: Check the packages
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          deb=dist/fusion-prometheus-exporter_${VERSION}-1_all.deb
+          rpm=dist/fusion-prometheus-exporter-${VERSION}-1.noarch.rpm
+          ls -l dist/
+          shopt -s nullglob
+          files=(dist/*)
+          [ "${#files[@]}" = 3 ] && [ -f "$deb" ] && [ -f "$rpm" ] && [ -f dist/SHA256SUMS ] ||
+            { echo "::error::dist/ should hold exactly $deb, $rpm and SHA256SUMS"; exit 1; }
+          (cd dist && sha256sum -c --strict SHA256SUMS)
+
+      - name: Build again elsewhere and compare (reproducibility)
+        run: |
+          set -eu
+          second=$RUNNER_TEMP/second-build
+          # A second checkout of the same commit, written under umask 077 (so
+          # source files are 0600/0700 there), at another path.
+          (umask 077 && git worktree add --detach "$second" HEAD)
+          (umask 077 && bash "$second/packaging/build.sh")
+          fail=0
+          for f in dist/*; do
+            n=$(basename "$f")
+            one=$(sha256sum < "$f" | cut -d' ' -f1)
+            two=$(sha256sum < "$second/dist/$n" | cut -d' ' -f1)
+            echo "$n: first $one, second $two"
+            if [ "$one" != "$two" ]; then
+              echo "::error::$n differs between two builds of the same commit"
+              fail=1
+            fi
+          done
+          if [ "$fail" != 0 ]; then
+            # What differs, for the log.
+            sudo apt-get update -q >/dev/null &&
+              sudo apt-get install -y -q --no-install-recommends diffoscope-minimal >/dev/null &&
+              for f in dist/*.deb dist/*.rpm; do
+                diffoscope "$f" "$second/dist/$(basename "$f")" | head -100 || true
+              done
+          fi
+          git worktree remove --force "$second"
+          exit "$fail"
+
+      - name: Inspect the packages (without installing them)
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          deb=dist/fusion-prometheus-exporter_${VERSION}-1_all.deb
+          rpm=dist/fusion-prometheus-exporter-${VERSION}-1.noarch.rpm
+          command -v rpm > /dev/null ||
+            { sudo apt-get update -q > /dev/null && sudo apt-get install -y -q --no-install-recommends rpm > /dev/null; }
+          fail=0
+          bad() { echo "::error::$*"; fail=1; }
+          placeholder() {
+            case $2 in
+              *MAINTAINER-TO-BE-DECIDED* | *example.invalid*) bad "$1: the maintainer is still the placeholder: $2" ;;
+            esac
+          }
+          # Paths both packages must have; /usr/bin/fusion-exporter must be 0755.
+          paths=(
+            /usr/bin/fusion-exporter
+            /usr/lib/fusion-exporter/fusion_exporter/__init__.py
+            /usr/lib/fusion-exporter/fusion_exporter/cli.py
+            /usr/lib/fusion-exporter/prometheus_client/__init__.py
+            /usr/lib/fusion-exporter/yaml/__init__.py
+            /usr/lib/systemd/system/fusion-exporter.service
+            /etc/fusion-exporter/config.yml
+            /usr/share/fusion-exporter/config.yml.example
+            /usr/share/fusion-exporter/fusion-dashboard.json
+            /usr/share/doc/fusion-prometheus-exporter/README.md
+            /usr/share/doc/fusion-prometheus-exporter/CHANGELOG.md
+            /usr/share/doc/fusion-prometheus-exporter/LICENSE
+          )
+
+          echo "== $deb"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          [ "$(dpkg-deb -f "$deb" Package)" = fusion-prometheus-exporter ] || bad "deb: Package is not fusion-prometheus-exporter"
+          [ "$(dpkg-deb -f "$deb" Version)" = "${VERSION}-1" ] || bad "deb: Version is not ${VERSION}-1"
+          [ "$(dpkg-deb -f "$deb" Architecture)" = all ] || bad "deb: Architecture is not all"
+          # Each output is read whole first: grep -q on a pipe could fail the
+          # writer with SIGPIPE under pipefail.
+          depends=$(dpkg-deb -f "$deb" Depends)
+          grep -qF 'python3 (>= 3.9)' <<< "$depends" || bad "deb: no Depends python3 (>= 3.9)"
+          maintainer=$(dpkg-deb -f "$deb" Maintainer)
+          [ -n "$maintainer" ] || bad "deb: no Maintainer"
+          placeholder deb "$maintainer"
+          conffiles=$(dpkg-deb --info "$deb" conffiles)
+          grep -qxF /etc/fusion-exporter/config.yml <<< "$conffiles" ||
+            bad "deb: /etc/fusion-exporter/config.yml is not a conffile"
+          # "mode owner size date time ./path"
+          deb_list=$(dpkg-deb --contents "$deb" | awk '{ sub(/^\./, "", $6); print $1, $6 }')
+          for p in "${paths[@]}" /usr/share/doc/fusion-prometheus-exporter/copyright; do
+            grep -q " $p\$" <<< "$deb_list" || bad "deb: $p is missing"
+          done
+          grep -qxF -- "-rwxr-xr-x /usr/bin/fusion-exporter" <<< "$deb_list" || bad "deb: /usr/bin/fusion-exporter is not 0755"
+
+          echo "== $rpm"
+          rpm -qip "$rpm"
+          rpm -qlvp "$rpm"
+          [ "$(rpm -qp --qf '%{NAME} %{VERSION} %{RELEASE} %{ARCH}' "$rpm")" = "fusion-prometheus-exporter $VERSION 1 noarch" ] ||
+            bad "rpm: name, version, release or arch is not fusion-prometheus-exporter $VERSION 1 noarch"
+          requires=$(rpm -qp --requires "$rpm")
+          grep -qxF 'python3 >= 3.9' <<< "$requires" || bad "rpm: no Requires python3 >= 3.9"
+          placeholder rpm "$(rpm -qp --qf '%{PACKAGER} %{VENDOR}' "$rpm")"
+          configs=$(rpm -qcp "$rpm")
+          grep -qxF /etc/fusion-exporter/config.yml <<< "$configs" ||
+            bad "rpm: /etc/fusion-exporter/config.yml is not a %config file"
+          rpm_list=$(rpm -qp --qf '[%{FILEMODES:perms} %{FILENAMES}\n]' "$rpm")
+          for p in "${paths[@]}"; do
+            grep -q " $p\$" <<< "$rpm_list" || bad "rpm: $p is missing"
+          done
+          grep -qxF -- "-rwxr-xr-x /usr/bin/fusion-exporter" <<< "$rpm_list" || bad "rpm: /usr/bin/fusion-exporter is not 0755"
+
+          # Never a test build or compiled bytecode in a release.
+          for list in "$deb_list" "$rpm_list"; do
+            if grep -E 'fusion_exporter_install_test|__pycache__|\.py[co]$' <<< "$list"; then
+              bad "a package holds a test-build module or bytecode (listed above)"
+            fi
+          done
+          exit $fail
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          if-no-files-found: error
+
+  attest:
+    name: Attest and verify
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write # the Sigstore signing certificate
+      attestations: write # store (and read back) the attestations
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Check the files against SHA256SUMS
+        run: cd dist && sha256sum -c --strict SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Verify every attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Each file must carry a provenance attestation from this repository's
+          # release.yml, for this tag and commit, built on a GitHub-hosted runner.
+          fail=0
+          for f in dist/*; do
+            if gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" \
+                --deny-self-hosted-runners > /dev/null; then
+              echo "verified: $f"
+            else
+              echo "::error::$f: attestation does not verify"; fail=1
+            fi
+          done
+          exit $fail
+
+  draft:
+    name: Draft the release
+    needs: [build, attest]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # gh release create
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Release notes from CHANGELOG.md
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c --strict SHA256SUMS)
+          # The section under "## X.Y.Z (YYYY-MM-DD)", up to the next "## " heading.
+          notes=$(awk -v h="## $VERSION (" 'index($0, h) == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md)
+          # Relative links to the repository's Markdown files (README.md#..., CHANGELOG.md#...) do not
+          # resolve on a release page: point them at the files of this tag.
+          base="https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/"
+          notes=$(printf '%s\n' "$notes" | sed -E "s#\]\(([A-Za-z0-9_][A-Za-z0-9_./-]*\.md)(\#[^)]*)?\)#](${base}\1\2)#g")
+          [ -n "$(printf '%s' "$notes" | tr -d '[:space:]')" ] ||
+            { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          pins="--repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/release.yml --source-ref $GITHUB_REF --deny-self-hosted-runners"
+          {
+            printf '%s\n\n' "$notes"
+            echo "Built from commit $GITHUB_SHA."
+            echo
+            echo "### Install"
+            echo
+            echo "Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04: \`apt install ./fusion-prometheus-exporter_${VERSION}-1_all.deb\`."
+            echo "RHEL, Rocky Linux and AlmaLinux 9 and 10: \`dnf install ./fusion-prometheus-exporter-${VERSION}-1.noarch.rpm\`."
+            echo "The service is not enabled on installation; see Installation in the README."
+            echo
+            echo "### Verify the download"
+            echo
+            echo "Each file carries a GitHub artifact attestation made by this repository's release workflow for this tag. With the GitHub CLI:"
+            echo
+            echo '```'
+            echo 'sha256sum -c --ignore-missing SHA256SUMS'
+            echo "gh attestation verify <file> $pins"
+            echo '```'
+          } > notes.md
+          cat notes.md
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --title "fusion-prometheus-exporter $VERSION" --notes-file notes.md

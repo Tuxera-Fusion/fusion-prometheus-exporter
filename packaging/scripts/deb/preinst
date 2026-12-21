@@ -1,0 +1,20 @@
+#!/bin/sh
+# fusion-prometheus-exporter .deb preinst. Called by dpkg as
+#   preinst install [<old-version>]   first install, or install after a remove without purge
+#   preinst upgrade <old-version>     upgrade or reinstall (nothing to do)
+#   preinst abort-upgrade <new-version>
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+case "$1" in
+    install)
+        rm -f "$FE_DEB_MOVED_MARK" 2>/dev/null || true
+        fe_move_manual_install
+        if [ "$FE_MOVED" = yes ]; then
+            # For postrm abort-install, if the unpack fails.
+            : > "$FE_DEB_MOVED_MARK" 2>/dev/null || true
+        fi
+        ;;
+esac
+exit 0

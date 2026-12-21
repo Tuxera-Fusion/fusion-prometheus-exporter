@@ -1,0 +1,15 @@
+#!/usr/bin/python3 -I
+"""Launcher installed as /usr/bin/fusion-exporter.
+
+The exporter and its pure-Python dependencies live in /usr/lib/fusion-exporter
+(a pip install --target tree). -I (isolated mode) because this runs as root:
+PYTHONPATH, the user site directory and the current directory are ignored.
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/lib/fusion-exporter")
+
+from fusion_exporter.cli import main  # noqa: E402
+
+sys.exit(main())

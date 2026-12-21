@@ -1,0 +1,5 @@
+# CI and development tools only. Runtime dependencies are in pyproject.toml.
+pytest
+ruff
+mypy
+types-PyYAML

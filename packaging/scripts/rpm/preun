@@ -1,0 +1,17 @@
+#!/bin/sh
+# fusion-prometheus-exporter %preun. $1: 0 = removal, >= 1 = old package side of
+# an upgrade (never stop or disable on upgrade).
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+if [ "$1" = 0 ]; then
+    fe_disable_and_stop
+fi
+# Removal AND upgrade: rpm removes the old package's directories that the new
+# one no longer has right after this script, and silently keeps any that are
+# not empty. Bytecode left in one would leave an empty, unowned directory once
+# %posttrans cleans up. %posttrans of the new package recompiles; the running
+# service cannot write bytecode meanwhile (ProtectSystem=strict).
+fe_remove_bytecode
+exit 0

@@ -1,0 +1,10 @@
+#!/bin/sh
+# fusion-prometheus-exporter %pre. $1: 1 = first install, >= 2 = upgrade (nothing to do).
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+if [ "$1" = 1 ]; then
+    fe_move_manual_install
+fi
+exit 0

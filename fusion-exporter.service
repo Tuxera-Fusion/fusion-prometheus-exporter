@@ -1,0 +1,40 @@
+[Unit]
+Description=Prometheus exporter for Tuxera Fusion
+Documentation=https://github.com/Tuxera-Fusion/fusion-prometheus-exporter
+After=network.target
+
+[Service]
+Type=simple
+User=root
+# The status tool (tfusion-status on Fusion File Share 3026.x and later, tsmb-status
+# on Fusion SMB up to 2025.x) creates temporary sockets in Fusion's runstate_dir,
+# owned by root with mode drwxr-xr-x: /var/lib/tsmb or /var/lib/tfusion, depending
+# on the release and configuration (both are allowed below). A dedicated service
+# user cannot write there, so the exporter runs as root.
+# Alternative: run as a dedicated "fusion-exporter" user with a sudoers rule for
+# the installed tool, for example on 3026.x
+#   fusion-exporter ALL=(root) NOPASSWD: /usr/bin/tfusion-status stats --format json
+# then set, in /etc/fusion-exporter/config.yml,
+#   status_bin: sudo
+#   status_args: ["-n", "/usr/bin/tfusion-status", "stats", "--format", "json"]
+# and set User= in a drop-in (systemctl edit fusion-exporter); do not edit the packaged
+# unit, which upgrades replace. On Fusion SMB up to 2025.x use the path of tsmb-status
+# instead; update the rule and status_args after a Fusion upgrade that renames the tool.
+ExecStart=/usr/bin/fusion-exporter --config /etc/fusion-exporter/config.yml
+Restart=on-failure
+RestartSec=5s
+# Exit code 2 is a configuration error: leave the unit failed instead of
+# restarting it every 5 s (the start limit would never trip at that pace).
+RestartPreventExitStatus=2
+# Harden by restricting writes even as root. The "-" prefix lets the unit start
+# when only one of the runstate dirs exists. A dir missing at start stays read-only
+# until the next restart, so restart the exporter after upgrading Fusion.
+# If the Fusion configuration sets a different runstate_dir, add it to
+# ReadWritePaths= in a drop-in (systemctl edit fusion-exporter; a drop-in adds to
+# this list), or the status tool cannot create its socket.
+ReadWritePaths=-/var/lib/tsmb -/var/lib/tfusion /var/log
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

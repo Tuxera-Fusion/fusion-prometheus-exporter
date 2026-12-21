@@ -1,0 +1,14 @@
+#!/bin/sh
+# fusion-prometheus-exporter %posttrans: once per transaction that installs or
+# upgrades the package, after the old package's files are gone ($1 is always 0).
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+fe_remove_bytecode
+fe_compile_bytecode
+if [ -e "$FE_RPM_UPGRADE_MARK" ]; then
+    rm -f "$FE_RPM_UPGRADE_MARK" 2>/dev/null || true
+    fe_try_restart
+fi
+exit 0

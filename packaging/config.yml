@@ -1,0 +1,37 @@
+# fusion-exporter configuration
+#
+# Installed by the fusion-prometheus-exporter package as
+# /etc/fusion-exporter/config.yml; package upgrades keep your edits. Every
+# setting below is commented out, so the exporter uses its built-in default,
+# the value shown. To change one, remove the "#" in front of it, edit the
+# value and run: systemctl restart fusion-exporter
+#
+# /usr/share/fusion-exporter/config.yml.example describes every setting of the
+# installed version, with its environment variable.
+#
+# The exporter runs as root and this file chooses the program it runs: keep it
+# owned by root and not writable by any other user.
+
+# Status tool to run: "auto" (tfusion-status or tsmb-status, whichever is on
+# PATH) or an absolute path.
+#status_bin: auto
+
+# Arguments that make the status tool print JSON.
+#status_args: ["stats", "--format", "json"]
+
+# Address and port of /metrics: "host:port", "[ipv6]:port" or ":port" (all
+# IPv4 addresses; use "[::]:port" for IPv6). Restrict it, or firewall port
+# 9756, so that only Prometheus can reach it.
+#listen_address: "0.0.0.0:9756"
+
+# Seconds before a status tool run is killed and the scrape reported as failed.
+# Keep it below the Prometheus job's scrape_timeout.
+#scrape_timeout_seconds: 8
+
+# Per-connection, per-session and NFS per-client series. They expose client
+# addresses, user names, NFS client host names and Kerberos principals, and
+# can be many series.
+#per_client_metrics: false
+
+# debug | info | warning | error
+#log_level: info

@@ -1,0 +1,27 @@
+#!/bin/sh
+# fusion-prometheus-exporter .deb postinst. Called by dpkg as
+#   postinst configure                     first install
+#   postinst configure <old-version>       upgrade (or install after a remove without purge)
+#   postinst abort-upgrade|abort-remove|abort-deconfigure ...
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+case "$1" in
+    configure)
+        rm -f "$FE_DEB_MOVED_MARK" 2>/dev/null || true
+        fe_compile_bytecode
+        fe_daemon_reload
+        if [ -z "${2:-}" ]; then
+            fe_first_install_hint
+        else
+            fe_try_restart
+        fi
+        fe_warn_conflicts
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        # The old version stays installed; prerm deleted its bytecode.
+        fe_compile_bytecode
+        ;;
+esac
+exit 0

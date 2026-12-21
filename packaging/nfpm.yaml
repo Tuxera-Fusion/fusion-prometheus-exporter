@@ -1,0 +1,158 @@
+# nfpm configuration of the fusion-prometheus-exporter .deb and .rpm.
+#
+# Only for packaging/build.sh: it stages every file under build/stage (fixed
+# modes, mtimes = SOURCE_DATE_EPOCH), assembles the maintainer scripts under
+# build/scripts, exports PKG_VERSION, PKG_RELEASE and SOURCE_DATE_EPOCH, and
+# runs nfpm from the repository root (src paths are relative to it).
+
+name: fusion-prometheus-exporter
+arch: all # "noarch" in the rpm; the tree is pure Python (build.sh checks it)
+platform: linux
+version: ${PKG_VERSION}
+version_schema: none # build.sh accepts plain X.Y.Z only
+release: ${PKG_RELEASE}
+section: net
+priority: optional
+# Decided by the product owner. The release workflow fails if this is ever
+# the placeholder again (see the maintainer check in release.yml).
+maintainer: Aaron Kennedy <aaron@tuxera.com>
+vendor: Tuxera
+homepage: https://github.com/Tuxera-Fusion/fusion-prometheus-exporter
+license: MIT
+description: |-
+  Prometheus exporter for Tuxera Fusion (SMB and NFS)
+  Runs Fusion's status tool (tfusion-status, or tsmb-status on Fusion SMB up to
+  2025.x), turns its JSON statistics into Prometheus metrics and serves them on
+  /metrics (port 9756): SMB and NFS connections, sessions, traffic and
+  per-operation counts, plus per-client detail as an opt-in.
+  Provides the fusion-exporter command and systemd service (runs as root; not
+  enabled or started on installation), the configuration
+  /etc/fusion-exporter/config.yml, an example configuration and a Grafana
+  dashboard in /usr/share/fusion-exporter. The pure-Python dependencies
+  (prometheus_client, PyYAML) are bundled in /usr/lib/fusion-exporter.
+
+# Every file mode is fixed below or by the staged tree (0644 files, 0755 dirs);
+# this only masks anything unexpected. File and header mtimes come from
+# SOURCE_DATE_EPOCH (nfpm's default for "mtime").
+umask: 0o022
+
+contents:
+  # Code and vendored dependencies (a pip --target tree). "tree" makes the
+  # package own every directory in it, including /usr/lib/fusion-exporter.
+  - src: build/stage/usr/lib/fusion-exporter
+    dst: /usr/lib/fusion-exporter
+    type: tree
+
+  - src: build/stage/usr/bin/fusion-exporter
+    dst: /usr/bin/fusion-exporter
+    file_info:
+      mode: 0755
+
+  - src: build/stage/usr/lib/systemd/system/fusion-exporter.service
+    dst: /usr/lib/systemd/system/fusion-exporter.service
+    file_info:
+      mode: 0644
+
+  # Configuration: a dpkg conffile / rpm %config(noreplace), staged from
+  # packaging/config.yml (not config.yml.example). Keep it stable: every change
+  # makes dpkg ask (or rpm write .rpmnew) on upgrade for anyone who edited it;
+  # build.sh checks it against packaging/config.yml.sha256. Reference changes go
+  # to config.yml.example below.
+  - dst: /etc/fusion-exporter
+    type: dir
+    file_info:
+      mode: 0755
+  - src: build/stage/etc/fusion-exporter/config.yml
+    dst: /etc/fusion-exporter/config.yml
+    type: config|noreplace
+    file_info:
+      mode: 0644
+      owner: root
+      group: root
+
+  - dst: /usr/share/fusion-exporter
+    type: dir
+    file_info:
+      mode: 0755
+  - src: build/stage/usr/share/fusion-exporter/config.yml.example
+    dst: /usr/share/fusion-exporter/config.yml.example
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/fusion-exporter/fusion-dashboard.json
+    dst: /usr/share/fusion-exporter/fusion-dashboard.json
+    file_info:
+      mode: 0644
+
+  - dst: /usr/share/doc/fusion-prometheus-exporter
+    type: dir
+    file_info:
+      mode: 0755
+  # The "doc" and "license" types (rpm %doc / %license) are rpm-only: nfpm's
+  # deb packager leaves files of these types out. The deb gets the same files as
+  # plain files, plus the licence as "copyright", where Debian looks for it.
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/README.md
+    dst: /usr/share/doc/fusion-prometheus-exporter/README.md
+    type: doc
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/CHANGELOG.md
+    dst: /usr/share/doc/fusion-prometheus-exporter/CHANGELOG.md
+    type: doc
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/LICENSE
+    dst: /usr/share/doc/fusion-prometheus-exporter/LICENSE
+    type: license
+    packager: rpm
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/README.md
+    dst: /usr/share/doc/fusion-prometheus-exporter/README.md
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/CHANGELOG.md
+    dst: /usr/share/doc/fusion-prometheus-exporter/CHANGELOG.md
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/LICENSE
+    dst: /usr/share/doc/fusion-prometheus-exporter/LICENSE
+    packager: deb
+    file_info:
+      mode: 0644
+  - src: build/stage/usr/share/doc/fusion-prometheus-exporter/copyright
+    dst: /usr/share/doc/fusion-prometheus-exporter/copyright
+    packager: deb
+    file_info:
+      mode: 0644
+
+# Never declare system directories (/usr/bin, /usr/lib, /usr/lib/systemd/system,
+# /etc, /usr/share, /usr/share/doc) as "dir": the rpm would own them.
+
+overrides:
+  deb:
+    depends:
+      - python3 (>= 3.9)
+    scripts:
+      preinstall: build/scripts/deb/preinst
+      postinstall: build/scripts/deb/postinst
+      preremove: build/scripts/deb/prerm
+      postremove: build/scripts/deb/postrm
+  rpm:
+    depends:
+      - python3 >= 3.9
+    scripts:
+      preinstall: build/scripts/rpm/pre
+      postinstall: build/scripts/rpm/post
+      preremove: build/scripts/rpm/preun
+      postremove: build/scripts/rpm/postun
+
+rpm:
+  summary: Prometheus exporter for Tuxera Fusion (SMB and NFS)
+  # Fixed, so the package does not depend on (or reveal) the build machine.
+  buildhost: localhost
+  scripts:
+    posttrans: build/scripts/rpm/posttrans

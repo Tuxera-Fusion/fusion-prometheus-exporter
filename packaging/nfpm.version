@@ -1,0 +1,10 @@
+# nfpm (https://nfpm.goreleaser.com) used by packaging/build.sh, CI and the
+# release workflow. KEY=VALUE lines only (read by build.sh, not sourced).
+# NFPM_SHA256 is the SHA-256 of nfpm_<NFPM_VERSION>_Linux_x86_64.tar.gz from
+# https://github.com/goreleaser/nfpm/releases (the release's checksums.txt);
+# build.sh verifies the download against it and refuses any other nfpm version.
+# To update: take both values from the new release's checksums.txt, check the
+# hash against the downloaded tarball, run packaging/build.sh twice and compare
+# dist/SHA256SUMS (the packages must stay byte-identical between builds).
+NFPM_VERSION=2.49.2
+NFPM_SHA256=494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15

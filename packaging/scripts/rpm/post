@@ -1,0 +1,18 @@
+#!/bin/sh
+# fusion-prometheus-exporter %post. $1: 1 = first install, >= 2 = upgrade.
+# On upgrade this runs before the old package's files are removed, so bytecode
+# and the restart are handled in %posttrans.
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+fe_daemon_reload
+if [ "$1" = 1 ]; then
+    rm -f "$FE_RPM_UPGRADE_MARK" 2>/dev/null || true
+    fe_first_install_hint
+else
+    mkdir -p "$(dirname "$FE_RPM_UPGRADE_MARK")" 2>/dev/null || true
+    : > "$FE_RPM_UPGRADE_MARK" 2>/dev/null || true
+fi
+fe_warn_conflicts
+exit 0

@@ -1,0 +1,46 @@
+# fusion-prometheus-exporter configuration
+# Copy this file to /etc/fusion-exporter/config.yml (owned by root, mode 0644 or
+# stricter) and edit as needed. The file chooses the program the exporter runs as
+# root, so no other user may be able to write it.
+# Every value can also be set with an environment variable (FUSION_EXPORTER_ prefix,
+# named next to each setting); an empty environment variable counts as unset.
+# Upgrading from 1.x? The 1.x keys have new names and the 1.x file location is
+# no longer read; see "Upgrading from 1.x" in the README.
+
+# Status tool to run. "auto" (the default) uses the first of these found on PATH, in this order
+#   tfusion-status  Fusion File Share by Tuxera 3026.x and later
+#   tsmb-status     Fusion SMB up to 2025.x
+# A bare tfusion-status / tsmb-status is tried first, then the other name.
+# An absolute path (or any other value, e.g. sudo) is run as given.
+# Environment variable FUSION_EXPORTER_STATUS_BIN.
+status_bin: auto
+
+# Arguments passed to the status tool to produce JSON output (same for both tools).
+# Environment variable FUSION_EXPORTER_STATUS_ARGS (a JSON array).
+status_args: ["stats", "--format", "json"]
+
+# Address and port of the /metrics HTTP endpoint: "host:port", "[ipv6]:port"
+# or ":port" (all IPv4 addresses, the same as "0.0.0.0:port"; use "[::]:port" for
+# IPv6). Restrict it, or firewall port 9756, so that only Prometheus can reach it.
+# Environment variable FUSION_EXPORTER_LISTEN_ADDRESS.
+listen_address: "0.0.0.0:9756"
+
+# Kill the status tool and report a failed scrape if it takes longer than this
+# many seconds. Keep it below the Prometheus job's scrape_timeout (10 s by
+# default), so that Prometheus still receives fusion_exporter_scrape_success 0.
+# Environment variable FUSION_EXPORTER_SCRAPE_TIMEOUT_SECONDS.
+scrape_timeout_seconds: 8
+
+# Per-connection and per-session series, and NFS per-client and per-GSS-context
+# series (labels connection_id, client_address, session_id, username,
+# client_id, client_owner, principal, context_id). Off by default: they expose
+# client IP addresses, user names, NFS client host names (client_owner) and
+# Kerberos principals (principal, username), and one series set per connection
+# can be a lot of series.
+# true or false (a YAML boolean). Environment variable
+# FUSION_EXPORTER_PER_CLIENT_METRICS (true/false, 1/0, yes/no).
+per_client_metrics: false
+
+# Log verbosity: debug | info | warning | error
+# Environment variable FUSION_EXPORTER_LOG_LEVEL.
+log_level: info

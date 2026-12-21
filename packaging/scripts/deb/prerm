@@ -1,0 +1,21 @@
+#!/bin/sh
+# fusion-prometheus-exporter .deb prerm. Called by dpkg as
+#   prerm remove                           removal (also before purge)
+#   prerm upgrade <new-version>            old package side of an upgrade
+#   prerm failed-upgrade <old-version>     new package side, if the old prerm failed
+#   prerm deconfigure ...
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+case "$1" in
+    remove)
+        fe_disable_and_stop
+        fe_remove_bytecode
+        ;;
+    upgrade|failed-upgrade)
+        # Never stop or disable on upgrade; postinst restarts a running service.
+        fe_remove_bytecode
+        ;;
+esac
+exit 0

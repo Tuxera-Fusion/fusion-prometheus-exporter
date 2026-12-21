@@ -1,0 +1,22 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Build artifacts (pip install ., pip install -e .)
+build/
+dist/
+*.egg-info/
+# Package builds kept for the package install test (pkgs/release-1, pkgs/release-2)
+pkgs/
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Local config (copy from config.yml.example). Root only: packaging/config.yml is tracked.
+/config.yml

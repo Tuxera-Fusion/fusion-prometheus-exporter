@@ -1,0 +1,24 @@
+#!/bin/sh
+# fusion-prometheus-exporter .deb postrm. Called by dpkg as
+#   postrm remove                          after removal (the unit file is gone)
+#   postrm purge                           after remove, or alone for a removed package
+#   postrm upgrade|failed-upgrade|abort-install|abort-upgrade|disappear ...
+# packaging/build.sh replaces the next line with packaging/scripts/common.sh.
+# shellcheck source=packaging/scripts/common.sh
+. "$(dirname "$0")/../common.sh" # @COMMON@
+
+case "$1" in
+    remove)
+        fe_daemon_reload
+        ;;
+    purge)
+        # dpkg has deleted the conffile; remove what is left (backups such as
+        # config.yml.dpkg-old, files added by the administrator).
+        rm -rf /etc/fusion-exporter || true
+        ;;
+    abort-install)
+        # The first install failed after preinst: undo its move of a manual install.
+        fe_restore_manual_install
+        ;;
+esac
+exit 0
