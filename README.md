@@ -678,9 +678,8 @@ ruff check .
 mypy
 python grafana/build_dashboard.py --check   # the committed dashboard matches the generator
 ```
-
-The unit tests, their recorded status tool output and the test procedures for live Fusion nodes and for the
-packages are kept with the project's development sources; they are not published with the source releases.
+Each release is tested before it is published here, including installing, upgrading and removing the packages
+on every supported distribution. The test suite is not part of this repository.
 
 After changing `grafana/build_dashboard.py`, regenerate the dashboard with `python grafana/build_dashboard.py`.
 Release notes are in [CHANGELOG.md](CHANGELOG.md).
